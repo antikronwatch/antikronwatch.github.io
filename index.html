@@ -754,11 +754,16 @@ function newEar(rate) {
     let share = SHARE_NOISE;
     let found = [];
 
-    const slipped = (from, way) => read(rows.turnsFrom(from, slipsOf(rows.shareFrom(from), way)));
+    function readBy(from, slips) {
+        const packet = read(rows.turnsFrom(from, slips));
+        return packet && { ...packet, slip: slips[packet.tones - 1] * STEP_MS };
+    }
+
+    const slipped = (from, way) => readBy(from, slipsOf(rows.shareFrom(from), way));
 
     function guessAt(from) {
         if (from >= 0 && rows.isBest(from)) {
-            const packet = read(rows.turnsFrom(from, IN_PLACE)) || slipped(from, -1) || slipped(from, 1);
+            const packet = readBy(from, IN_PLACE) || slipped(from, -1) || slipped(from, 1);
             if (packet !== null) {
                 found.push({ ...packet, at: Math.round(rows.middleOf(from) * STEP_MS - BACK_MS) });
             }
@@ -948,18 +953,24 @@ function newWords(rate) {
 
     const placeOf = (samples) => (samples * 1000) / rate;
 
-    function begunBy(from) {
+    function zeroBy(from) {
         const since = kept.filter(({ place }) => place >= from);
         const least = (pieces, late) => Math.min(...pieces.map(late));
-        const came = ({ stamp, now }) => now - stamp;
-        const cameAll = ({ place, now }) => now - place;
-        const stamped = least(kept, came) + least(since, ({ place, stamp }) => stamp - place);
+        const soonest = least(kept, ({ place, now }) => now - place);
+        const stamped = least(kept, ({ stamp, now }) => now - stamp) + least(since, ({ place, stamp }) => stamp - place);
 
-        return Math.min(least(since, cameAll), Math.max(least(kept, cameAll), stamped));
+        return Math.max(soonest, stamped);
+    }
+
+    function beganAt({ at, slip, tones }) {
+        const dropped = Math.min(0, slip);
+        const teller = slip < 0 ? tones - 1 : Math.floor(tones / 2);
+
+        return zeroBy(at + dropped + teller * TONE_MS) + at + dropped;
     }
 
     function take(packet) {
-        const at = begunBy(packet.at) + packet.at;
+        const at = beganAt(packet);
         const isNew = told === null || told.message !== packet.message || at - told.at > APART_MS;
 
         message.add(packet, at);
