@@ -756,7 +756,7 @@ function newEar(rate) {
 
     function readBy(from, slips) {
         const packet = read(rows.turnsFrom(from, slips));
-        return packet && { ...packet, slip: slips[packet.tones - 1] * STEP_MS };
+        return packet && { ...packet, slips: slips.slice(0, packet.tones).map((slip) => slip * STEP_MS) };
     }
 
     const slipped = (from, way) => readBy(from, slipsOf(rows.shareFrom(from), way));
@@ -879,13 +879,14 @@ function newMessage() {
     return {
         add(packet, at) {
             if (packet.form !== FORM || packet.packet >= packet.packets) {
-                return;
+                return false;
             }
             if (!goesOn(packet, at)) {
                 held = { message: packet.message, places: new Array(packet.packets).fill(null) };
             }
             held.at = at;
             held.places[packet.packet] = packet.bytes;
+            return true;
         },
         have: () => places(true),
         missing: () => places(false),
@@ -962,18 +963,23 @@ function newWords(rate) {
         return Math.max(soonest, stamped);
     }
 
-    function beganAt({ at, slip, tones }) {
-        const dropped = Math.min(0, slip);
-        const teller = slip < 0 ? tones - 1 : Math.floor(tones / 2);
+    function beganAt({ at, slips }) {
+        const told = slips.map((slip, tone) => {
+            const dropped = Math.min(0, slip);
 
-        return zeroBy(at + dropped + teller * TONE_MS) + at + dropped;
+            return zeroBy(at + tone * TONE_MS + dropped) + dropped;
+        });
+
+        return at + told.sort((one, other) => one - other)[Math.floor(told.length / 2)];
     }
 
     function take(packet) {
         const at = beganAt(packet);
         const isNew = told === null || told.message !== packet.message || at - told.at > APART_MS;
 
-        message.add(packet, at);
+        if (!message.add(packet, at)) {
+            return [];
+        }
         const bytes = message.bytes();
         if (!isNew) {
             told.at = at;
